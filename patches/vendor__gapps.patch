@@ -1,0 +1,12 @@
+diff --git a/x86_64/Android.bp b/x86_64/Android.bp
+index 6dcdfcf..351d8b4 100644
+--- a/x86_64/Android.bp
++++ b/x86_64/Android.bp
+@@ -10,6 +10,7 @@ soong_namespace {
+ 
+ cc_prebuilt_library_shared {
+ 	name: "libjni_latinimegoogle",
++    allow_undefined_symbols: true,
+ 	owner: "gapps",
+ 	strip: {
+ 		none: true,

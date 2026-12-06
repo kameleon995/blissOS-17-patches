@@ -1,0 +1,2 @@
+# Keep patches byte-exact (trailing whitespace, line endings)
+*.patch -text

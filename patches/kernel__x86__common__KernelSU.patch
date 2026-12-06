@@ -1,0 +1,89 @@
+Subject: [PATCH] kernel: x86_64: probe __se_sys_reboot for the ksu fd-install magic
+
+On x86_64 kernels that dispatch syscalls through the x64_sys_call() switch
+(6.6.y since the "x86/syscall: Don't force use of indirect calls for system
+calls" backport, and >= 6.9), x64_sys_call() calls __se_sys_reboot()
+directly. __x64_sys_reboot() is never entered, so the kprobe on
+REBOOT_SYMBOL registers fine but never fires, and ksud's
+reboot(KSU_INSTALL_MAGIC1, KSU_INSTALL_MAGIC2, 0, &fd) gets no driver fd
+("Bad file descriptor (os error 9)"): the manager never gets a root shell.
+
+Verified on 6.6.129-crimson-xanmod1: vmlinux has "call __se_sys_reboot" in
+x64_sys_call and no caller of __x64_sys_reboot.
+
+Probe __se_sys_reboot first (plain C ABI: rdi, rsi, rdx, rcx; no pt_regs
+unwrapping) and fall back to REBOOT_SYMBOL only if it can't be registered.
+
+Base: tiann/KernelSU 2c1d81585f10746757c33b325e61a82db3f9de80
+Repo path: kernel/x86/common/KernelSU
+Apply: git -C ~/bliss/kernel/x86/common/KernelSU apply --3way <this file>
+---
+ kernel/supercalls.c | 49 ++++++++++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 48 insertions(+), 1 deletion(-)
+diff --git a/kernel/supercalls.c b/kernel/supercalls.c
+index 0cce457..63a5b0a 100644
+--- a/kernel/supercalls.c
++++ b/kernel/supercalls.c
+@@ -754,6 +754,42 @@ static struct kprobe reboot_kp = {
+     .pre_handler = reboot_handler_pre,
+ };
+ 
++#ifdef __x86_64__
++/*
++ * x64_sys_call() calls __se_sys_reboot() directly on 6.6.y and >= 6.9,
++ * so __x64_sys_reboot is never entered there. Probe __se_sys_reboot
++ * (plain C ABI: magic1=rdi, magic2=rsi, cmd=rdx, arg=rcx).
++ */
++static int reboot_se_handler_pre(struct kprobe *p, struct pt_regs *regs)
++{
++	int magic1 = (int)PT_REGS_PARM1(regs);
++	int magic2 = (int)PT_REGS_PARM2(regs);
++
++	if (magic1 == KSU_INSTALL_MAGIC1 && magic2 == KSU_INSTALL_MAGIC2) {
++		struct ksu_install_fd_tw *tw;
++
++		tw = kzalloc(sizeof(*tw), GFP_ATOMIC);
++		if (!tw)
++			return 0;
++
++		tw->outp = (int __user *)PT_REGS_CCALL_PARM4(regs);
++		tw->cb.func = ksu_install_fd_tw_func;
++
++		if (task_work_add(current, &tw->cb, TWA_RESUME)) {
++			kfree(tw);
++			pr_warn("install fd add task_work failed\n");
++		}
++	}
++
++	return 0;
++}
++
++static struct kprobe reboot_se_kp = {
++	.symbol_name = "__se_sys_reboot",
++	.pre_handler = reboot_se_handler_pre,
++};
++#endif
++
+ void ksu_supercalls_init(void)
+ {
+     int i;
+@@ -764,7 +800,18 @@ void ksu_supercalls_init(void)
+                 ksu_ioctl_handlers[i].cmd);
+     }
+ 
+-    int rc = register_kprobe(&reboot_kp);
++    int rc;
++
++#ifdef __x86_64__
++    rc = register_kprobe(&reboot_se_kp);
++    if (!rc) {
++    	pr_info("reboot kprobe registered successfully (__se_sys_reboot)\n");
++    	return;
++    }
++    pr_warn("__se_sys_reboot kprobe failed: %d, falling back to %s\n",
++    	rc, REBOOT_SYMBOL);
++#endif
++    rc = register_kprobe(&reboot_kp);
+     if (rc) {
+         pr_err("reboot kprobe failed: %d\n", rc);
+     } else {

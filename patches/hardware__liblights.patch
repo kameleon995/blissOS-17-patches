@@ -1,0 +1,10 @@
+diff --git a/Android.bp b/Android.bp
+index c6c57bf..bba04ca 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -23,4 +23,5 @@ cc_binary {
+         "libbinder_ndk",
+         "android.hardware.light-V2-ndk",
+     ],
++    static_libs: ["libc++fs"],
+ }

@@ -152,6 +152,13 @@ Fixes 2, 3, 4, 6 and 7 are already in the repo's `patches/` folder. After a sync
    git -C kernel/x86/common/KernelSU apply --3way ~/blissos-gapps-build/patches/kernel__x86__common__KernelSU.patch
    ```
 
+   If a kernel was already built in this `out/`, force a rebuild. The build only remakes the kernel when its `.config` changes, never for source edits (`device/generic/common/build/tasks/kernel.mk`), so without this the ISO quietly keeps the old kernel. Deleting the image makes the next `make iso_img` rebuild it incrementally, and the firmware folder has to go too, because the kernel step can't copy firmware twice:
+
+   ```bash
+   rm -f out/target/product/x86_64/obj/kernel/arch/x86/boot/bzImage
+   rm -rf out/target/product/x86_64/system/vendor/firmware
+   ```
+
    After the build, check the fix is in the kernel (expect `1`), and after the first boot that the probe registered:
 
    ```bash
@@ -195,6 +202,10 @@ done
 # 4. Redo fix 1 (alsa-utils) and fix 5 (installer boot files)
 (cd external/alsa-utils && git checkout $(git log --format=%H -1 -S snd_lib_log_set_handler -- alsactl/)~1)
 (cd bootable/aaropa && ./download.sh)
+
+# 5. Force a kernel rebuild: the sync and fix 7 change kernel sources, which the build doesn't notice
+rm -f out/target/product/x86_64/obj/kernel/arch/x86/boot/bzImage
+rm -rf out/target/product/x86_64/system/vendor/firmware
 ```
 
 A `FAIL` means upstream changed the lines that patch touches. Either upstream fixed the problem itself (check whether the build still needs that fix), or the patch needs redoing by hand from section 4. Then save fresh patches with the first command block.

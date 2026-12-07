@@ -166,7 +166,18 @@ Fixes 2, 3, 4, 6 and 7 are already in the repo's `patches/` folder. After a sync
    adb shell "dmesg | grep __se_sys_reboot"
    ```
 
-   Use KernelSU manager v3.1.0 (32302), the release closest to this KernelSU commit. v3.2.0 and newer report the kernel as too old. Not yet confirmed on a booted VM.
+   Use KernelSU manager v3.1.0 (32302), the release closest to this KernelSU commit. v3.2.0 and newer report the kernel as too old. In the manager's Superuser list, turn on **Shell** so `adb shell su` works.
+
+   Confirmed on a booted VM: the manager shows "Working", `su -c id` returns `uid=0`, and `su -c 'nohup … &'` scripts keep running after adb disconnects.
+
+   **Boot scripts (`/data/adb/service.d`, `post-fs-data.d`) and modules also need `syscall_hardening=off` on the kernel command line.** `ksud` runs them from lines KernelSU adds to `init.rc` as init reads it, using kprobes on `__x64_sys_read` and `__x64_sys_newfstat`. `x64_sys_call()` bypasses both (it calls `ksys_read` and `__se_sys_newfstat`), so the lines are never added and the scripts never run, although `su` works. `syscall_hardening=off` makes the kernel dispatch through the syscall table, which calls every `__x64_sys_*` function, so all of KernelSU's hooks fire. It turns off a Spectre-BHI hardening. To set it, tick **Disable x86 syscall hardening** in the installer, or, for one boot, press `e` on the GRUB entry and add it to the end of the `linux` line. After boot, check:
+
+   ```bash
+   adb shell "su -c 'cat /proc/cmdline'" | grep -c syscall_hardening=off   # expect 1
+   adb shell "su -c 'dmesg | grep -F \"read init.rc\"'"                    # expect one line
+   ```
+
+   Confirmed on a booted VM: with it, `dmesg` shows `post-fs-data triggered` and `boot_complete triggered`, and a test script in `service.d` ran as root. `service.d` runs before boot finishes (`sys.boot_completed` is still empty), so a script that needs a booted system should wait for that property first.
 
 ### Save the fixes as patches, and reapply after a sync
 

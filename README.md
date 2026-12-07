@@ -170,7 +170,21 @@ Fixes 2, 3, 4, 6 and 7 are already in the repo's `patches/` folder. After a sync
 
    Confirmed on a booted VM: the manager shows "Working", `su -c id` returns `uid=0`, and `su -c 'nohup … &'` scripts keep running after adb disconnects.
 
-   **Boot scripts (`/data/adb/service.d`, `post-fs-data.d`) and modules also need `syscall_hardening=off` on the kernel command line.** `ksud` runs them from lines KernelSU adds to `init.rc` as init reads it, using kprobes on `__x64_sys_read` and `__x64_sys_newfstat`. `x64_sys_call()` bypasses both (it calls `ksys_read` and `__se_sys_newfstat`), so the lines are never added and the scripts never run, although `su` works. `syscall_hardening=off` makes the kernel dispatch through the syscall table, which calls every `__x64_sys_*` function, so all of KernelSU's hooks fire. It turns off a Spectre-BHI hardening. To set it, tick **Disable x86 syscall hardening** in the installer, or, for one boot, press `e` on the GRUB entry and add it to the end of the `linux` line. After boot, check:
+   **Boot scripts (`/data/adb/service.d`, `post-fs-data.d`) and modules also need `syscall_hardening=off` on the kernel command line.** `ksud` runs them from lines KernelSU adds to `init.rc` as init reads it, using kprobes on `__x64_sys_read` and `__x64_sys_newfstat`. `x64_sys_call()` bypasses both (it calls `ksys_read` and `__se_sys_newfstat`), so the lines are never added and the scripts never run, although `su` works. `syscall_hardening=off` makes the kernel dispatch through the syscall table, which calls every `__x64_sys_*` function, so all of KernelSU's hooks fire. It turns off a Spectre-BHI hardening. To set it, tick **Disable x86 syscall hardening** in the installer, or, for one boot, press `e` on the GRUB entry and add it to the end of the `linux` line.
+
+   On an installed system you can add it without reinstalling. Every GRUB entry takes its options from `CMDLINE` in `/boot/grub/android.cfg` (Android rewrites that file at boot but only changes the slot, so the edit stays):
+
+   ```bash
+   cat > addopt.sh <<'EOF'
+   f=/boot/grub/android.cfg
+   cp -p "$f" "$f.bak"
+   grep -q syscall_hardening=off "$f" || sed -i "s/^\(CMDLINE='.*\) '\$/\1 syscall_hardening=off '/" "$f"
+   sync; cat "$f"
+   EOF
+   adb push addopt.sh /data/local/tmp/ && adb shell "su -c 'sh /data/local/tmp/addopt.sh'" && adb reboot
+   ```
+
+   The `CMDLINE=` line should end with `syscall_hardening=off '`. A reinstall writes a fresh `android.cfg`, so tick the installer option then. After boot, check:
 
    ```bash
    adb shell "su -c 'cat /proc/cmdline'" | grep -c syscall_hardening=off   # expect 1
